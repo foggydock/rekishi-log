@@ -14,9 +14,10 @@ async function run(result){
   const ctx = { $: s=>s==='#btn-geocode'?button:status, currentUid:'user', fetchAllRows:async()=>[row],
     validCoord:(lat,lng)=>lat==null || lng==null ? null : {lat,lng},
     geocodeBatch:async()=>[{name:row.name,lat:35,lng:135}], norm:s=>s,
-    supa:{from:()=>query}, console, sleep:async()=>{}, allItems:[], itemCacheOwnerId:null };
+    supa:{from:()=>query}, console, sleep:async()=>{}, invalidateItemCache(){ ctx.invalidated = true; } };
   vm.runInNewContext(handler, ctx);
   await button.onclick();
+  assert.equal(ctx.invalidated, true, '次に年表・振り返りを開くとき読み直す');
   return status.textContent;
 }
 (async()=>{

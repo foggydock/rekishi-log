@@ -13,7 +13,7 @@ async function run({confirm=true,error=null,data=[{id:'a'}]}={}){
     $:()=>({querySelectorAll:()=>buttons}),
     supa:{from:()=>({delete:()=>{deletes++;return query}})},
     allItems:[{id:'a'},{id:'b'}],factCounts:{a:1,b:2},lastUpdate:{born:[{id:'a'}],grew:[]},
-    closeDetail(){},pickReview(){picks++},refreshItemNumbers(){},updateFreshToggle(){},renderTypeChips(){},renderChips(){},renderTimeline(){}
+    closeDetail(){},keepOrPickReview(){picks++},refreshItemNumbers(){},updateFreshToggle(){},renderTypeChips(){},renderChips(){},renderTimeline(){}
   });
   vm.runInContext(code,ctx);
   await ctx.deleteItem({id:'a',name:'項目'},btn);

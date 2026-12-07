@@ -4,7 +4,13 @@
     {
       "name": "rekishi-log",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "4931"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4931",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 4931
     }
   ]

@@ -191,8 +191,6 @@
   .field{margin-bottom:18px}
   .field label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
   .field input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:15px;background:var(--surface);font-family:inherit;color:var(--ink)}
-  .saved{font-size:13px;color:var(--new);margin-top:6px;display:none}
-  .saved.show{display:inline}
 
   /* bottom nav */
   nav.tabs{
@@ -317,8 +315,10 @@
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1"></div>
 </div>
 
-<!-- 版を固定し integrity で改ざんを検知する（版を上げるときは integrity も計算し直す） -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.min.js" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
+<!-- 版を固定し integrity で改ざんを検知する（版を上げるときは integrity も計算し直す）。
+     .min.js は配信元が自動生成するファイルで、作り直されるとハッシュが合わず起動できなくなるため、
+     パッケージに入っている supabase.js を指定する -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <script>
 const SUPABASE_URL = 'https://icxbyltorjpfexmwxzga.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_6qgfCo_xbhbjb3Lr__j-Yg_Y7Zk2yWH';
@@ -362,12 +362,17 @@ let freshOnly = false;
 let sortByGrown = false;
 let lastUpdate = null;
 let searchDebounce = null;
+// 検索では、ひらがな・カタカナ、全角・半角、大文字・小文字の違いを区別しない。
+// 空白で区切った語は、すべてを含む項目だけを残す（例:「ろーま 皇帝」で「ローマ」の皇帝の項目）。
+function searchNorm(s){
+  return String(s||'').normalize('NFKC').toLocaleLowerCase('ja')
+    .replace(/[ァ-ヶ]/g, c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+}
 function itemMatchesSearch(item, query=searchQuery){
   if(!query) return true;
-  const factsText = (typeof factTextsByItem!=='undefined' && factTextsByItem[item.id]) || item._factsText || '';
-  const text = [item.name,item.summary,item.era_label,item.region,item.theme,item.type,factsText]
-    .filter(Boolean).join(' ').toLocaleLowerCase('ja');
-  return text.includes(query.toLocaleLowerCase('ja'));
+  const text = searchNorm([item.name,item.summary,item.era_label,item.region,item.theme,item.type,factTextsByItem[item.id]]
+    .filter(Boolean).join(' '));
+  return searchNorm(query).split(/\s+/).filter(Boolean).every(word=>text.includes(word));
 }
 function updateSearchResult(count){
   $('#search-clear').hidden = !searchQuery;
@@ -400,17 +405,20 @@ $('#search').oninput = e => {
 $('#search-clear').onclick = ()=>{ $('#search').value=''; searchQuery=''; clearTimeout(searchDebounce); mapMode ? renderTimeline() : applySearchFilter(); $('#search').focus(); };
 $('#fresh-toggle').onclick = () => { freshOnly = !freshOnly; $('#fresh-toggle').classList.toggle('on', freshOnly); renderTimeline(); };
 $('#sort-toggle').onclick = () => { sortByGrown = !sortByGrown; $('#sort-toggle').classList.toggle('on', sortByGrown); renderTimeline(); };
+// タブ（記録・年表・設定）の表示を切り替える
+function showView(v){
+  document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.toggle('on', x.dataset.view===v));
+  document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
+}
+// タブの中身を読み込む。ログインし直したときも、開いているタブを読み込む
+function loadView(v){
+  if(v==='timeline') loadTimeline();
+  if(v==='record') loadReview();
+  if(v==='settings') loadFallbackStatus();
+}
+function activeView(){ return $('nav.tabs button.on')?.dataset.view || 'record'; }
 document.querySelectorAll('nav.tabs button').forEach(b=>{
-  b.onclick = ()=>{
-    document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on');
-    const v = b.dataset.view;
-    document.querySelectorAll('.view').forEach(s=>s.classList.remove('active'));
-    $('#v-'+v).classList.add('active');
-    if(v==='timeline') loadTimeline();
-    if(v==='record') loadReview();
-    if(v==='settings') loadFallbackStatus();
-  };
+  b.onclick = ()=>{ showView(b.dataset.view); loadView(b.dataset.view); };
 });
 
 /* ---------- AI接続 ---------- */
@@ -422,17 +430,21 @@ $('#au-email').value = localStorage.getItem('last_email') || '';
 /* ---------- Gemini混雑フォールバックの自動反映状況 ---------- */
 async function loadFallbackStatus(){
   const el = $('#fallback-status');
-  if(!currentUid){ el.textContent=''; return; }
+  const uid = currentUid;
+  if(!uid){ el.textContent=''; return; }
   el.textContent='確認中…';
   try{
     const { data, error } = await supa.from('hist_entries')
-      .select('created_at').eq('user_id', currentUid).eq('source', 'gemini-fallback-auto')
+      .select('created_at').eq('user_id', uid).eq('source', 'gemini-fallback-auto')
       .order('created_at', { ascending:false }).limit(1).maybeSingle();
+    // 読み込み中にログアウト・別アカウントへ切り替わったら、前の利用者の結果は出さない
+    if(uid!==currentUid) return;
     if(error) throw error;
     if(!data){ el.textContent='まだ自動反映の実行履歴はありません。'; return; }
     const d = new Date(data.created_at);
     el.textContent = `最終実行：${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
   }catch(e){
+    if(uid!==currentUid) return;
     console.error('自動反映状況の取得に失敗', e);
     el.textContent = '確認できませんでした。';
   }
@@ -473,10 +485,11 @@ function parseGeminiItems(data){
 }
 // AIの返事を待つ上限。サーバー側の処理上限（約150秒）より少し長くし、超えたら待つのをやめる
 const AI_WAIT_MS = 160000;
-let aiAbort = null;   // 待っているAI処理。「待つのをやめる」やログアウトで止める
-async function geminiCall(prompt, responseSchema, onRetry){
-  const ctl = new AbortController();
-  aiAbort = ctl;
+// 待っているAI処理。ログアウトではすべて止める。「待つのをやめる」は、記録の更新が渡した ctl だけを止める
+// （座標付けなどが同時に動いていても、別の処理を止めたり、止め先を見失ったりしないため）
+const aiCalls = new Set();
+async function geminiCall(prompt, responseSchema, onRetry, ctl=new AbortController()){
+  aiCalls.add(ctl);
   const stopped = new Promise(r=>ctl.signal.addEventListener('abort', r, {once:true}));
   let lastErr;
   try{
@@ -505,18 +518,20 @@ async function geminiCall(prompt, responseSchema, onRetry){
     }
     throw lastErr;
   }finally{
-    if(aiAbort===ctl) aiAbort = null;
+    aiCalls.delete(ctl);
   }
 }
 
 // PostgRESTはデフォルトで1回のselectが最大1000件までしか返らないため、
-// 件数がそれを超えても全件取れるようrangeでページ送りする
+// 件数がそれを超えても全件取れるようrangeでページ送りする。
+// 並びが一意でないと、同じ値の行がページの境目で重複・欠落しうる（PostgreSQLの仕様）ため、
+// 指定した並びの最後に必ず id を加える。
 async function fetchAllRows(table, columns, applyOrder, onRetry){
   const pageSize = 1000;
   let all = [], from = 0;
   while(true){
     let q = supa.from(table).select(columns).range(from, from+pageSize-1);
-    q = applyOrder ? applyOrder(q) : q.order('id',{ascending:true});
+    q = (applyOrder ? applyOrder(q) : q).order('id',{ascending:true});
     const page = await dbRetry(()=>q, table+'の取得', onRetry);
     all = all.concat(page);
     if(page.length < pageSize) break;
@@ -526,7 +541,11 @@ async function fetchAllRows(table, columns, applyOrder, onRetry){
 }
 async function fetchAllItems(onRetry){
   // 更新時に既存値を守れるよう、上書き対象になりうる列は全部取得しておく
-  return fetchAllRows('hist_items', 'id,name,summary,lat,lng,type,sort_year,era_label,region,theme,portrait_image_url,portrait_source_url,portrait_credit,portrait_license', null, onRetry);
+  return fetchAllRows('hist_items', 'id,name,summary,lat,lng,type,sort_year,era_label,region,theme,portrait_image_url,portrait_source_url,portrait_credit,portrait_license,map_exclusion_reason', null, onRetry);
+}
+// 年表と同じ並び（年の古い順。同じ年は登録順）で全項目を取る
+function fetchTimelineItems(onRetry){
+  return fetchAllRows('hist_items','*',q=>q.order('sort_year',{ascending:true,nullsFirst:false}), onRetry);
 }
 // AIが返した緯度経度を検証する。数値でなかったり範囲外なら null（＝不明）にする
 function validCoord(lat, lng){
@@ -556,23 +575,42 @@ const EXTRACT_SCHEMA = {
 // 今日のテキストに全く関係なさそうな既存項目まで毎回プロンプトに含めると、項目数が増えるほど
 // プロンプトが肥大化し混雑時の失敗率が上がる。名前の一部（2文字以上の部分文字列）がテキスト中に
 // 出現する項目だけに絞る。「信長」→「織田信長」のような略称参照も部分文字列なら拾える。
-function nameMentioned(name, text){
-  if(name.length <= 1) return text.includes(name);   // 1文字の名前（「唐」「秦」等）は部分文字列にできないため直接判定
+// 戻り値は一致の強さ（名前全体なら 100＋文字数、名前の一部ならその文字数、出てこなければ 0）。
+function mentionScore(name, text){
+  if(text.includes(name)) return 100 + name.length;
+  if(name.length <= 1) return 0;   // 1文字の名前（「唐」「秦」等）は部分文字列にできないため、全体の一致だけを見る
   for(let len=Math.min(name.length,6); len>=2; len--){
     for(let i=0; i+len<=name.length; i++){
-      if(text.includes(name.slice(i, i+len))) return true;
+      if(text.includes(name.slice(i, i+len))) return len;
     }
   }
-  return false;
+  return 0;
 }
-async function extractItems(rawText, existingItems, onRetry){
-  const candidates = existingItems.filter(i => i.name && nameMentioned(i.name, rawText));
-  const existingList = candidates.length
-    ? candidates.map(i=>`- ${i.name}`).join('\n')
+// 既存の要約をAIに見せる量の上限。全部の要約を送るとプロンプトが肥大化して混雑時に失敗しやすく
+// （サーバーは12万文字を超えると断る）、名前がはっきり出てくる項目から順に見せる。
+// 見せていない要約は、AIの返事で書き換えない（aiItemFields）。
+const SUMMARY_SHOW_MAX = 40, SUMMARY_SHOW_CHARS = 12000, PROMPT_SOFT_LIMIT = 110000;
+async function extractItems(rawText, existingItems, onRetry, ctl){
+  const candidates = existingItems
+    .map(item=>({item, score: item.name ? mentionScore(item.name, rawText) : 0}))
+    .filter(c=>c.score>0)
+    .sort((a,b)=>b.score-a.score);
+  const lines = candidates.map(c=>`- ${c.item.name}`);
+  let budget = Math.min(SUMMARY_SHOW_CHARS, PROMPT_SOFT_LIMIT - rawText.length - lines.join('\n').length - 3000);
+  const summaryShown = new Set();
+  candidates.forEach((c, k)=>{
+    const s = norm(c.item.summary).replace(/\s+/g,' ');
+    if(!s || summaryShown.size>=SUMMARY_SHOW_MAX || s.length+10>budget) return;
+    budget -= s.length+10;
+    summaryShown.add(String(c.item.id));
+    lines[k] += `\n  今の要約：${s}`;
+  });
+  const existingList = lines.length
+    ? lines.join('\n')
     : '（テキスト中に一致しそうな既存項目はありません）';
   const prompt = `あなたは歴史データベースの整理係です。下の「今日のテキスト」から、歴史上の項目（人物・出来事・テーマ・地域・その他）を抽出してください。
 
-【既存の項目リスト】同じ対象を指すならこの名前をそのまま使い、重複を作らないこと。
+【既存の項目リスト】同じ対象を指すならこの名前をそのまま使い、重複を作らないこと。「今の要約」は、その項目にこれまで積み重ねてきた要約。
 ${existingList}
 
 【今日のテキスト】
@@ -589,18 +627,61 @@ ${rawText}
 - lat / lng: typeが「地域」のときだけ、地図に置くための代表地点の緯度・経度を数値で。日本の藩は藩庁（居城）のあった場所、国・帝国・王朝は首都かおおよその中心、広い地方はその中心。「地域」以外、または特定できない場合は null。
 - theme: テーマ/ジャンル（例「ローマ史」「戦国」「科学史」）。テキスト全体の文脈から推定。
 - new_fact: 今日のテキストから分かるこの項目の事実を1〜2文で簡潔に。
-- updated_summary: この項目の要約。既存要約があれば new_fact を統合して書き直す。なければ new_fact を元に新規作成。3文以内。
+- updated_summary: この項目の要約。既存リストに「今の要約」があれば、その内容を残したまま new_fact を統合して書き直す。なければ new_fact を元に新規作成。3文以内。
 
 注意: 実質的な歴史的内容が無いものは項目にしない。出力はJSONのみ。`;
 
-  return parseGeminiItems(await geminiCall(prompt, EXTRACT_SCHEMA, onRetry));
+  const items = parseGeminiItems(await geminiCall(prompt, EXTRACT_SCHEMA, onRetry, ctl));
+  return { items, summaryShown };
+}
+// AIが返した1項目から、保存する値を作る。新しい項目はAIの値を使う。
+// 既存の項目は、手で直した値や確認して保存した座標を守るため、空いている欄だけAIの値で埋める
+// （AIは今日のテキストしか見ておらず、種類・年代・テーマなどを話題ごとに言い換えてしまうため。
+//  毎日の自動反映でも、既存の項目で育てるのは要約と知識だけ）。地図の対象外にした項目には座標を付けない。
+// 要約は、AIに今の要約を見せた項目だけ書き直す。見せていない要約は、積み重ねを消さないよう残す。
+function aiItemFields(it, ex, summaryShown){
+  const name = norm(it.name);
+  const co = validCoord(it.lat, it.lng);
+  // Number(null)は0になり「不明」と「西暦0年」の区別がつかなくなるため、
+  // null/undefined/空文字は先に弾いてから数値化する
+  const yearRaw = it.sort_year;
+  const yearNum = (yearRaw===null||yearRaw===undefined||yearRaw==='') ? NaN : Number(yearRaw);
+  const aiYear = Number.isFinite(yearNum) ? Math.round(yearNum) : null;
+  if(!ex){
+    return {
+      type: it.type || 'その他', name, sort_year: aiYear,
+      era_label: it.era_label || '', region: it.region || '', theme: it.theme || '',
+      lat: co ? co.lat : null, lng: co ? co.lng : null,
+      portrait_image_url: null, portrait_source_url: null, portrait_credit: null, portrait_license: null,
+      summary: it.updated_summary || it.new_fact || ''
+    };
+  }
+  const keepCoord = validCoord(ex.lat, ex.lng) || ex.map_exclusion_reason;
+  const summarySeen = !!summaryShown?.has(String(ex.id));
+  return {
+    type: ex.type || it.type || 'その他', name: ex.name,
+    sort_year: ex.sort_year ?? aiYear,
+    era_label: ex.era_label || it.era_label || '',
+    region: ex.region || it.region || '',
+    theme: ex.theme || it.theme || '',
+    lat: (!keepCoord && co) ? co.lat : (ex.lat ?? null), lng: (!keepCoord && co) ? co.lng : (ex.lng ?? null),
+    // AIの抽出・更新では、確認して登録した肖像の出典情報を上書きしない。
+    portrait_image_url: ex.portrait_image_url ?? null,
+    portrait_source_url: ex.portrait_source_url ?? null,
+    portrait_credit: ex.portrait_credit ?? null,
+    portrait_license: ex.portrait_license ?? null,
+    // AIが要約を返さなかった場合も、既存の要約を消さずに残す
+    summary: (norm(ex.summary) && !summarySeen) ? ex.summary : (it.updated_summary || ex.summary || it.new_fact || '')
+  };
 }
 
 /* ---------- 古い元テキストの自動削除（hist_entriesは重複確認用の一時データなので溜め続けない） ---------- */
 async function cleanupOldEntries(){
   try{
     const cutoff = new Date(Date.now() - 30*24*60*60*1000).toISOString();
-    await supa.from('hist_entries').delete().eq('user_id', currentUid).lt('created_at', cutoff);
+    // 通信やDBの失敗は例外ではなく error で返るため、こちらも記録する
+    const { error } = await supa.from('hist_entries').delete().eq('user_id', currentUid).lt('created_at', cutoff);
+    if(error) throw error;
   }catch(e){ console.error('古い記録の自動削除に失敗:', e); }
 }
 
@@ -611,8 +692,9 @@ async function cleanupOldEntries(){
 async function findDuplicateEntry(raw, onRetry){
   const pageSize = 1000;
   for(let from=0;;from+=pageSize){
+    // 同じ日時の行がページの境目で抜けないよう、並びを id まで含めて一意にする
     const page = await dbRetry(()=>supa.from('hist_entries').select('id,created_at,raw_text')
-      .eq('user_id', currentUid).order('created_at',{ascending:false}).range(from,from+pageSize-1), '記録の重複確認', onRetry);
+      .eq('user_id', currentUid).order('created_at',{ascending:false}).order('id',{ascending:false}).range(from,from+pageSize-1), '記録の重複確認', onRetry);
     const duplicate = page.find(entry=>entry.raw_text===raw);
     if(duplicate) return duplicate;
     if(page.length < pageSize) return null;
@@ -690,6 +772,7 @@ $('#btn-copy-draft').onclick = async (e)=>{
 };
 
 /* ---------- 更新フロー ---------- */
+let updateAiCall = null;   // 「更新する」が待っているAI処理。「待つのをやめる」はこれだけを止める
 $('#raw').addEventListener('keydown', e=>{
   if((e.metaKey||e.ctrlKey) && e.key==='Enter'){ e.preventDefault(); if(!$('#btn-update').disabled) $('#btn-update').onclick(); }
 });
@@ -721,10 +804,15 @@ $('#btn-update').onclick = async ()=>{
     const map = new Map(existing.map(i=>[norm(i.name).toLowerCase(), i]));
 
     // 2) AIで抽出（混雑時は自動で数回リトライ）。待っている間だけ「待つのをやめる」を出す
+    const aiCtl = new AbortController();
+    updateAiCall = aiCtl;
     $('#btn-cancel-ai').hidden = false;
-    let items;
-    try{ items = await extractItems(raw, existing, updateRetryNote); }
-    finally{ $('#btn-cancel-ai').hidden = true; }
+    let items, summaryShown;
+    try{ ({ items, summaryShown } = await extractItems(raw, existing, updateRetryNote, aiCtl)); }
+    finally{
+      $('#btn-cancel-ai').hidden = true;
+      if(updateAiCall===aiCtl) updateAiCall = null;
+    }
     checkSameUser();
     if(!items.length){ showResult('歴史的な項目を見つけられませんでした。文章を変えて試してみてください。', true); setLoading(false); return; }
 
@@ -735,6 +823,7 @@ $('#btn-update').onclick = async ()=>{
 
     // 4) 項目をupsert＋知識の層を追加。1件失敗しても他の項目は続行し、最後にまとめて報告する
     let grewList=[], bornList=[], failedNames=[];
+    const counted = new Set();   // AIが同じ項目を2回返しても、「育った」「生まれた」は1回だけ数える
     for(const it of items){
       checkSameUser();
       const name = norm(it.name);
@@ -742,36 +831,21 @@ $('#btn-update').onclick = async ()=>{
       try{
         const key = name.toLowerCase();
         const ex = map.get(key);
-        // AIが座標を返さなかった場合も、既存の座標は消さずに残す
-        const co = validCoord(it.lat, it.lng);
-        // Number(null)は0になり「不明」と「西暦0年」の区別がつかなくなるため、
-        // null/undefined/空文字は先に弾いてから数値化する
-        const yearRaw = it.sort_year;
-        const yearNum = (yearRaw===null||yearRaw===undefined||yearRaw==='') ? NaN : Number(yearRaw);
-        const fields = {
-          // AIが値を返さなかった項目（type/年代/地域/テーマ）は、既存の値を消さずに残す
-          type: it.type || ex?.type || 'その他', name,
-          sort_year: Number.isFinite(yearNum) ? Math.round(yearNum) : (ex?.sort_year ?? null),
-          era_label: it.era_label || ex?.era_label || '',
-          region: it.region || ex?.region || '',
-          theme: it.theme || ex?.theme || '',
-          lat: co? co.lat : (ex?.lat ?? null), lng: co? co.lng : (ex?.lng ?? null),
-          // AIの抽出・更新では、確認して登録した肖像の出典情報を上書きしない。
-          portrait_image_url: ex?.portrait_image_url ?? null,
-          portrait_source_url: ex?.portrait_source_url ?? null,
-          portrait_credit: ex?.portrait_credit ?? null,
-          portrait_license: ex?.portrait_license ?? null,
-          // AIが要約を返さなかった場合は既存の要約を消さずに残す
-          summary: it.updated_summary||it.new_fact||ex?.summary||'', user_id: uid
-        };
+        const fields = { ...aiItemFields(it, ex, summaryShown), user_id: uid };
         let itemId;
         if(ex){
-          await dbRetry(()=>supa.from('hist_items').update({...fields, updated_at:new Date().toISOString()}).eq('id', ex.id), '項目の更新', updateRetryNote);
-          itemId = ex.id; grewList.push({id:itemId, name});
+          const updated = await dbRetry(()=>supa.from('hist_items').update({...fields, updated_at:new Date().toISOString()}).eq('id', ex.id).select('id'), '項目の更新', updateRetryNote);
+          // 別の画面・端末で削除や統合をした項目は0件の更新になる。育ったと数えず、行き先のない知識も保存しない
+          if(!updated || updated.length!==1) throw new Error('項目が見つかりませんでした（削除・統合された可能性があります）');
+          itemId = ex.id;
         }else{
           const ni = await dbRetry(()=>supa.from('hist_items').insert(fields).select().single(), '項目の作成', updateRetryNote);
-          itemId = ni.id; bornList.push({id:itemId, name});
+          itemId = ni.id;
           map.set(key, ni);
+        }
+        if(!counted.has(String(itemId))){
+          counted.add(String(itemId));
+          (ex ? grewList : bornList).push({id:itemId, name:fields.name});
         }
         if(it.new_fact){
           await dbRetry(()=>supa.from('hist_facts').insert({ item_id:itemId, entry_id:entry.id, fact_text: it.new_fact, user_id: uid }), '情報の追加', updateRetryNote);
@@ -783,14 +857,17 @@ $('#btn-update').onclick = async ()=>{
     }
 
     checkSameUser();
-    $('#raw').value='';
-    localStorage.removeItem(DRAFT_KEY);
-    updateDraftBadge();
+    // 待っている間に書き足した・貼り替えた文章は消さない（保存したのは押した時点の文章だけ）
+    if($('#raw').value.trim()===raw){
+      $('#raw').value='';
+      localStorage.removeItem(DRAFT_KEY);
+      updateDraftBadge();
+    }
     // 「今回の更新」から新規項目を開いたときにも、年表と同じ番号・関連項目を出せるよう
     // 一覧キャッシュを更新する。失敗しても保存済みデータを失敗扱いにしない。
     try{
       const [freshItems, freshFacts] = await Promise.all([
-        fetchAllRows('hist_items','*',q=>q.order('sort_year',{ascending:true,nullsFirst:false}).order('id',{ascending:true}), updateRetryNote),
+        fetchTimelineItems(updateRetryNote),
         fetchAllRows('hist_facts','item_id', null, updateRetryNote)
       ]);
       checkSameUser();
@@ -817,7 +894,7 @@ function setLoading(on){
   $('#btn-update').disabled = on;
   $('#btn-label').innerHTML = on ? '<span class="spinner"></span>' : '更新する';
 }
-$('#btn-cancel-ai').onclick = ()=>{ if(aiAbort) aiAbort.abort(); };
+$('#btn-cancel-ai').onclick = ()=>{ if(updateAiCall) updateAiCall.abort(); };
 function showResult(msg, isErr){
   const r=$('#result'); r.onclick=null; r.textContent=msg; r.className='result show'+(isErr?' err':'');
 }
@@ -831,7 +908,9 @@ function showUpdateResult(g,b,failedNames){
 }
 function showUpdateDetail(){
   if(!lastUpdate) return;
-  const sec=(title,arr,mark)=> arr.length? `<div class="layers-h" style="margin-top:14px">${mark} ${title}（${arr.length}）</div><div class="rel-wrap">${arr.map(x=>`<button class="rel-chip" data-rid="${x.id}">${itemNameHtml(x)}</button>`).join('')}</div>`:'';
+  // 更新の後に名前を編集していても、今の名前で出す
+  const current = x => allItems.find(i=>String(i.id)===String(x.id)) || x;
+  const sec=(title,arr,mark)=> arr.length? `<div class="layers-h" style="margin-top:14px">${mark} ${title}（${arr.length}）</div><div class="rel-wrap">${arr.map(x=>`<button class="rel-chip" data-rid="${x.id}">${itemNameHtml(current(x))}</button>`).join('')}</div>`:'';
   $('#sheet').innerHTML=`<button class="close" id="u-close">×</button>
     <h2 id="sheet-title" style="margin-bottom:6px">今回の更新</h2>
     <div class="d-meta">この更新で増えた項目です。タップで開けます。</div>
@@ -870,13 +949,16 @@ function applyTimelineData(items, facts){
     if(f.fact_text) factTextsByItem[f.item_id] = factTextsByItem[f.item_id] ? factTextsByItem[f.item_id]+' '+f.fact_text : f.fact_text;
   });
 }
+// 設定画面でまとめて書き換えた後、次に年表・振り返りを開くとき読み直す
+// （取得済みの印も外さないと、振り返りが空のまま表示されない）
+function invalidateItemCache(){ allItems = []; itemCacheOwnerId = null; }
 async function loadTimeline(){
   const wrap=$('#tl-wrap');
   const uid = currentUid;
   wrap.innerHTML='<div class="empty">読み込み中…</div>';
   let items, facts;
   try{
-    items = await fetchAllRows('hist_items','*',q=>q.order('sort_year',{ascending:true,nullsFirst:false}).order('id',{ascending:true}));
+    items = await fetchTimelineItems();
     facts = await fetchAllRows('hist_facts','item_id,fact_text');
   }catch(e){ if(uid!==currentUid) return; console.error(e); wrap.innerHTML='<div class="empty">読み込みに失敗しました</div>'; return; }
   // 読み込み中にログアウト・別アカウントへ切り替わったら、前の利用者の一覧は使わない
@@ -888,7 +970,7 @@ async function loadTimeline(){
 async function loadReview(){
   // 年表を開いた直後は同じ一覧を持っているので、もう一度全件取得しない。
   // 別の利用者でログインした場合は、この条件に当たらず必ず新しく取得する。
-  if(itemCacheOwnerId===currentUid){ pickReview(); return; }
+  if(itemCacheOwnerId===currentUid){ keepOrPickReview(); return; }
   const uid = currentUid;
   try{
     // 別端末で変更した振り返り設定も、記録タブを開いたときに反映する。
@@ -898,7 +980,7 @@ async function loadReview(){
     allItems = rows;
     itemCacheOwnerId = currentUid;
     refreshItemNumbers();
-    pickReview();
+    keepOrPickReview();
   }catch(e){
     if(uid!==currentUid) return;
     console.error('振り返りの取得に失敗:', e);
@@ -932,6 +1014,13 @@ function pickReview(){
     if(r <= 0){ i = candidates[k]; break; }
   }
   renderReview(i, reviewReason(i, now));
+}
+// 表示中の振り返りがまだ対象なら、そのまま（最新の内容で）出し続ける。
+// タブを切り替えて戻ったときや、別の項目を削除・除外したときに、まだ見ていない項目が
+// 入れ替わって消えないようにする。別の項目へ進むのは「次の項目へ」を押したときだけ。
+function keepOrPickReview(){
+  const shown = reviewItemId!=null && allItems.find(i=>String(i.id)===reviewItemId && !i.review_excluded);
+  if(shown) renderReview(shown); else pickReview();
 }
 function reviewReason(i, now=Date.now()){
   if(!i.last_reviewed_at) return 'まだ振り返っていない項目です';
@@ -989,7 +1078,7 @@ async function setReviewExcluded(item, excluded, btn){
     if(btn.id==='d-review'){
       btn.textContent=excluded?'振り返りの対象に戻す':'今後の振り返りに出さない';
     }
-    pickReview();
+    keepOrPickReview();
   }catch(e){
     console.error('振り返り設定の保存に失敗:', e);
     alert('振り返り設定を保存できませんでした：'+(e.message||e));
@@ -1000,10 +1089,7 @@ async function setReviewExcluded(item, excluded, btn){
   }
 }
 function goToMapFor(item){
-  document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.remove('on'));
-  $('nav.tabs button[data-view="timeline"]').classList.add('on');
-  document.querySelectorAll('.view').forEach(s=>s.classList.remove('active'));
-  $('#v-timeline').classList.add('active');
+  showView('timeline');
   activeType = '地域';
   activeFilter = 'すべて';
   // 検索・絞り込みが効いたままだと、地図で目的の項目が出てこないことがあるため解除する
@@ -1077,7 +1163,13 @@ function renderTimeline(){
     return;
   }
   let list = list0;
-  if(!list.length){ wrap.innerHTML='<div class="empty">'+(freshOnly?'最近24時間の新着はありません。':'まだ項目がありません。<br>「記録」から聴いた内容を貼って更新してみましょう。')+'</div>'; updateSearchResult(0); return; }
+  if(!list.length){
+    // 種類とテーマの組み合わせで0件のときに「まだ項目がありません」と出すと、データが消えたように見える
+    const msg = freshOnly ? '最近24時間の新着はありません。'
+      : allItems.length ? 'この条件に合う項目はありません。<br>種類やテーマを「すべて」に戻すと表示されます。'
+      : 'まだ項目がありません。<br>「記録」から聴いた内容を貼って更新してみましょう。';
+    wrap.innerHTML='<div class="empty">'+msg+'</div>'; updateSearchResult(0); return;
+  }
   if(sortByGrown){
     // 最終更新が新しい順のフラット一覧（era区分なし）
     list = [...list].sort((a,b)=> new Date(b.updated_at||0) - new Date(a.updated_at||0));
@@ -1202,6 +1294,12 @@ function ensureLeaflet(){
   });
   return window._leafletLoading;
 }
+// 地図の下に出す「まだ地図に置けない項目」と「地図の設定対象外」の一覧
+function unmappedListsHtml(without, excluded){
+  return `${without.length ? `<div class="no-coord-h">まだ地図に置けない項目（${without.length}）</div>
+      <div class="tl"><div class="tl-group">${without.map(cardHtml).join('')}</div></div>` : ''}
+    ${excluded.length ? `<details><summary class="no-coord-h">地図の設定対象外（${excluded.length}）</summary><div class="tl"><div class="tl-group">${excluded.map(i=>`<div>${cardHtml(i)}<div class="hint">理由：${esc(i.map_exclusion_reason)}</div></div>`).join('')}</div></div></details>` : ''}`;
+}
 async function renderMapView(list){
   const wrap = $('#tl-wrap');
   const gen = mapGen;                              // 読み込み中に再描画が入ったら、この回は捨てる
@@ -1212,8 +1310,7 @@ async function renderMapView(list){
   if(!withCoord.length){
     wrap.innerHTML = `<div class="empty">この条件では、地図に置ける項目がまだありません。<br>
       「設定」の「地域の項目に座標をつける」を押すと、AIが緯度経度をまとめて付けます。</div>
-      ${without.length ? `<div class="no-coord-h">まだ地図に置けない項目（${without.length}）</div><div class="tl"><div class="tl-group">${without.map(cardHtml).join('')}</div></div>` : ''}
-      ${excluded.length ? `<details><summary class="no-coord-h">地図の設定対象外（${excluded.length}）</summary><div class="tl"><div class="tl-group">${excluded.map(i=>`<div>${cardHtml(i)}<div class="hint">理由：${esc(i.map_exclusion_reason)}</div></div>`).join('')}</div></div></details>` : ''}`;
+      ${unmappedListsHtml(without, excluded)}`;
     wrap.querySelectorAll('.card').forEach(c=>c.onclick=()=>openDetail(c.dataset.id));
     focusMapItemId = null;   // ここで消しておかないと、次に地図を開いた時に無関係な項目へズームしてしまう
     return;
@@ -1233,9 +1330,7 @@ async function renderMapView(list){
     <div class="map-note">📍 ${withCoord.length}件を表示中。ピンをタップすると項目が開きます。<br>
     藩や帝国のように広がりのある場所も、代表となる一地点で表しています。${localFilePreview ? '<br>💡 このPCではファイルを直接開いているため、ローカル閲覧対応の日本語地図を表示しています。' : ''}
     <div id="map-tile-status" class="map-tile-status" role="status" aria-live="polite"></div></div>
-    ${without.length ? `<div class="no-coord-h">まだ地図に置けない項目（${without.length}）</div>
-      <div class="tl"><div class="tl-group">${without.map(cardHtml).join('')}</div></div>` : ''}
-    ${excluded.length ? `<details><summary class="no-coord-h">地図の設定対象外（${excluded.length}）</summary><div class="tl"><div class="tl-group">${excluded.map(i=>`<div>${cardHtml(i)}<div class="hint">理由：${esc(i.map_exclusion_reason)}</div></div>`).join('')}</div></div></details>` : ''}`;
+    ${unmappedListsHtml(without, excluded)}`;
   wrap.querySelectorAll('.card').forEach(c=>c.onclick=()=>openDetail(c.dataset.id));
 
   // 全世界に点が散らばるとfitBoundsがズーム1まで下がり、OSMFJの低詳細タイルでは
@@ -1383,7 +1478,7 @@ async function deleteItem(item, btn){
         for(const key of ['born','grew']) lastUpdate[key] = lastUpdate[key].filter(i=>String(i.id)!==String(item.id));
       }
       closeDetail();
-      pickReview();
+      keepOrPickReview();
       updateFreshToggle(); renderTypeChips(); renderChips(); renderTimeline();
     }catch(e){
       console.error('削除に失敗:', e);
@@ -1528,9 +1623,9 @@ function authMsg(m, ok){ const e=$('#au-msg'); e.textContent=m; e.className='aut
 // ログアウト・別アカウントへの切替時に、前の利用者の内容を画面とメモリから消す。
 // 入力途中の下書きは、通信失敗で失わないよう端末に残す設計のため、ここでは消さない。
 function clearUserScopedState(){
-  if(aiAbort) aiAbort.abort();
-  allItems = []; factCounts = {}; itemCacheOwnerId = null; refreshItemNumbers();
-  lastUpdate = null; focusMapItemId = null;
+  aiCalls.forEach(c=>c.abort());
+  allItems = []; factCounts = {}; factTextsByItem = {}; itemCacheOwnerId = null; refreshItemNumbers(); updateFreshToggle();
+  lastUpdate = null; focusMapItemId = null; reviewItemId = null;
   hideResult();
   closeDetail(); $('#sheet').innerHTML = '';
   $('#review').style.display = 'none'; $('#review').innerHTML = '';
@@ -1555,7 +1650,8 @@ supa.auth.onAuthStateChange((event, session)=>{
     $('#who').textContent = 'ログイン中：'+(session.user.email||'');
     if(session.user.email) localStorage.setItem('last_email', session.user.email);
     if(!changed) return;
-    loadReview();
+    // ログアウト前に年表・設定を開いていた場合も、開いているタブを読み込む（空のままにしない）
+    loadView(activeView());
     cleanupOldEntries();
   }else{
     authScreen.classList.remove('hide');
@@ -1677,8 +1773,7 @@ $('#btn-geocode').onclick = async ()=>{
     if(apiFailed) msg += `（${apiFailed}件はAIへの問い合わせ自体が失敗しました。理由：${firstErr}）`;
     if(saveFailed) msg += `（${saveFailed}件は座標の保存に失敗しました。理由：${firstSaveErr}）`;
     st.textContent = msg;
-    // 次に年表・振り返りを開くとき読み直す（取得済みの印も外さないと、振り返りが空のまま表示されない）
-    allItems = []; itemCacheOwnerId = null;
+    invalidateItemCache();
   }catch(e){
     console.error(e);
     st.textContent = 'うまくいきませんでした：' + (e.message||e);
@@ -1738,8 +1833,7 @@ $('#btn-dupes').onclick = async ()=>{
         }
         catch(e){ console.error(e); alert('まとめられませんでした：'+(e.message||e)); btn.disabled=false; btn.textContent='この項目にまとめる'; return; }
         list.querySelector(`.dupe-group[data-gi="${gi}"]`)?.remove();
-        // 次に年表・振り返りを開くとき読み直す（取得済みの印も外さないと、振り返りが空のまま表示されない）
-        allItems = []; itemCacheOwnerId = null;
+        invalidateItemCache();
       };
     });
   }catch(e){
@@ -1796,7 +1890,8 @@ $('#btn-export').onclick = async ()=>{
   const exportRetryNote = msg=>{ status.textContent = msg; };
   const uid = currentUid;
   try{
-    const items = await fetchAllRows('hist_items','*',q=>q.order('sort_year',{ascending:true,nullsFirst:false}).order('id',{ascending:true}), exportRetryNote);
+    const items = await fetchTimelineItems(exportRetryNote);
+    // 同じ追加日の知識がページの境目で重複・欠落しないよう、fetchAllRows が id も並びに加える
     const facts = await fetchAllRows('hist_facts','*',q=>q.order('added_date',{ascending:true}), exportRetryNote);
     // 書き出し中にログアウト・別アカウントへ切り替わったら、ファイルを作らない
     if(uid!==currentUid){ b.disabled=false; b.textContent='全データを書き出す'; return; }

@@ -10,7 +10,7 @@ async function run({owner='owner', cachedOwner='owner'}={}){
   const ctx = vm.createContext({
     currentUid:owner, itemCacheOwnerId:cachedOwner, allItems:[{id:'cached'}],
     fetchAllRows:async()=>{ fetched++; return [{id:'fresh'}]; },
-    refreshItemNumbers(){ refreshed++; }, pickReview(){ picked++; },
+    refreshItemNumbers(){ refreshed++; }, keepOrPickReview(){ picked++; },
     console:{error(){}}, $:()=>({style:{},innerHTML:''})
   });
   vm.runInContext(code, ctx);
