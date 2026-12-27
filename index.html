@@ -1682,8 +1682,10 @@ $('#au-signup').onclick = async ()=>{
   if(data.session) authMsg('登録してログインしました。', true);
   else authMsg('確認メールを送りました。メール内のリンクを押したあと、ここで同じメール・パスワードで「ログイン」してください。', true);
 };
+// この端末だけをログアウトする。引数なし（既定）だと、同じアカウントの他の端末や、
+// 同じログインを使う他のアプリまでログアウトされてしまうため。
 $('#btn-logout').onclick = async ()=>{
-  await supa.auth.signOut();
+  await supa.auth.signOut({ scope: 'local' });
 };
 
 /* ---------- 地域項目への座標付け（既存データのまとめて処理） ---------- */
