@@ -541,7 +541,7 @@ async function fetchAllRows(table, columns, applyOrder, onRetry){
 }
 async function fetchAllItems(onRetry){
   // 更新時に既存値を守れるよう、上書き対象になりうる列は全部取得しておく
-  return fetchAllRows('hist_items', 'id,name,summary,lat,lng,type,sort_year,era_label,region,theme,portrait_image_url,portrait_source_url,portrait_credit,portrait_license,map_exclusion_reason', null, onRetry);
+  return fetchAllRows('hist_items', 'id,name,summary,lat,lng,type,sort_year,era_label,region,theme,portrait_image_url,portrait_source_url,portrait_credit,portrait_license,map_exclusion_reason,aliases', null, onRetry);
 }
 // 年表と同じ並び（年の古い順。同じ年は登録順）で全項目を取る
 function fetchTimelineItems(onRetry){
@@ -576,6 +576,20 @@ const EXTRACT_SCHEMA = {
 // プロンプトが肥大化し混雑時の失敗率が上がる。名前の一部（2文字以上の部分文字列）がテキスト中に
 // 出現する項目だけに絞る。「信長」→「織田信長」のような略称参照も部分文字列なら拾える。
 // 戻り値は一致の強さ（名前全体なら 100＋文字数、名前の一部ならその文字数、出てこなければ 0）。
+// 取り込んだ名前が、どの既存項目のことかを調べる。名前の一致を最優先にし、次に
+// 「・」「＝」や全角・半角の違いを無視した一致、最後に「別の呼び名」で探す。
+const looseName = s => norm(s).normalize('NFKC').toLowerCase().replace(/[\s・=]/g,'');
+function buildNameIndex(items){
+  const exact = new Map(), loose = new Map(), alias = new Map();
+  const put = (m,k,v)=>{ if(k && !m.has(k)) m.set(k,v); };
+  const add = item=>{
+    put(exact, norm(item.name).toLowerCase(), item);
+    put(loose, looseName(item.name), item);
+    (item.aliases||[]).forEach(a=>put(alias, looseName(a), item));
+  };
+  items.forEach(add);
+  return { add, find: name=> exact.get(norm(name).toLowerCase()) || loose.get(looseName(name)) || alias.get(looseName(name)) };
+}
 function mentionScore(name, text){
   if(text.includes(name)) return 100 + name.length;
   if(name.length <= 1) return 0;   // 1文字の名前（「唐」「秦」等）は部分文字列にできないため、全体の一致だけを見る
@@ -592,10 +606,10 @@ function mentionScore(name, text){
 const SUMMARY_SHOW_MAX = 40, SUMMARY_SHOW_CHARS = 12000, PROMPT_SOFT_LIMIT = 110000;
 async function extractItems(rawText, existingItems, onRetry, ctl){
   const candidates = existingItems
-    .map(item=>({item, score: item.name ? mentionScore(item.name, rawText) : 0}))
+    .map(item=>({item, score: item.name ? Math.max(mentionScore(item.name, rawText), ...(item.aliases||[]).map(a=>mentionScore(a, rawText))) : 0}))
     .filter(c=>c.score>0)
     .sort((a,b)=>b.score-a.score);
-  const lines = candidates.map(c=>`- ${c.item.name}`);
+  const lines = candidates.map(c=>`- ${c.item.name}${c.item.aliases?.length ? `（別の呼び名：${c.item.aliases.join('、')}）` : ''}`);
   let budget = Math.min(SUMMARY_SHOW_CHARS, PROMPT_SOFT_LIMIT - rawText.length - lines.join('\n').length - 3000);
   const summaryShown = new Set();
   candidates.forEach((c, k)=>{
@@ -610,7 +624,7 @@ async function extractItems(rawText, existingItems, onRetry, ctl){
     : '（テキスト中に一致しそうな既存項目はありません）';
   const prompt = `あなたは歴史データベースの整理係です。下の「今日のテキスト」から、歴史上の項目（人物・出来事・テーマ・地域・その他）を抽出してください。
 
-【既存の項目リスト】同じ対象を指すならこの名前をそのまま使い、重複を作らないこと。「今の要約」は、その項目にこれまで積み重ねてきた要約。
+【既存の項目リスト】同じ対象を指すならこの名前をそのまま使い（別の呼び名でテキストに出ていても、この名前にする）、重複を作らないこと。「今の要約」は、その項目にこれまで積み重ねてきた要約。
 ${existingList}
 
 【今日のテキスト】
@@ -801,7 +815,7 @@ $('#btn-update').onclick = async ()=>{
     // 1) 既存項目を取得（AIに渡して重複防止・既存値の保持に使う）。1000件超もあるので全ページ取得する
     const existing = await fetchAllItems(updateRetryNote);
     checkSameUser();
-    const map = new Map(existing.map(i=>[norm(i.name).toLowerCase(), i]));
+    const nameIndex = buildNameIndex(existing);
 
     // 2) AIで抽出（混雑時は自動で数回リトライ）。待っている間だけ「待つのをやめる」を出す
     const aiCtl = new AbortController();
@@ -829,8 +843,7 @@ $('#btn-update').onclick = async ()=>{
       const name = norm(it.name);
       if(!name) continue;
       try{
-        const key = name.toLowerCase();
-        const ex = map.get(key);
+        const ex = nameIndex.find(name);
         const fields = { ...aiItemFields(it, ex, summaryShown), user_id: uid };
         let itemId;
         if(ex){
@@ -841,7 +854,7 @@ $('#btn-update').onclick = async ()=>{
         }else{
           const ni = await dbRetry(()=>supa.from('hist_items').insert(fields).select().single(), '項目の作成', updateRetryNote);
           itemId = ni.id;
-          map.set(key, ni);
+          nameIndex.add(ni);
         }
         if(!counted.has(String(itemId))){
           counted.add(String(itemId));
