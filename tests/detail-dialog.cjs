@@ -34,3 +34,46 @@ assert.equal(classes.has('show'), false, 'Escape で閉じる');
 assert.equal(attrs['aria-hidden'], 'true');
 assert.equal(opener.focused, true, '閉じた後に開く前の位置へ戻る');
 console.log('PASS: detail dialog supports keyboard close and focus return');
+
+// 編集中に書き換えた内容があるときは、閉じる前に確認する
+const fields = [{value:'名前'}];
+let editing = true, asked = 0, answer = false;
+ctx.$ = selector => selector==='#overlay' ? overlay
+  : {querySelector:s=>s==='#e-name' ? (editing ? fields[0] : null) : close, querySelectorAll:()=>fields};
+ctx.confirm = () => { asked++; return answer; };
+const openEditing = () => { ctx.showDetail(); vm.runInContext('editSnapshot = editValues()', ctx); };
+const escape = () => keydown({key:'Escape',preventDefault(){}});
+
+openEditing();
+escape();
+assert.equal(asked, 0, '変えていなければ確認しない');
+assert.equal(classes.has('show'), false);
+
+openEditing();
+fields[0].value = '書き換えた名前';
+escape();
+assert.equal(classes.has('show'), true, 'Esc：やめたら閉じない');
+overlay.onclick({target:overlay});
+assert.equal(classes.has('show'), true, '背景：やめたら閉じない');
+ctx.closeDetail({type:'click'});
+assert.equal(classes.has('show'), true, '×ボタン：やめたら閉じない');
+assert.equal(asked, 3);
+answer = true;
+ctx.closeDetail({type:'click'});
+assert.equal(classes.has('show'), false, '了承したら閉じる');
+
+openEditing();
+fields[0].value = '保存した名前';
+asked = 0;
+ctx.closeDetail({force:true});
+assert.equal(asked, 0, '保存後やログアウトでは確認しない');
+assert.equal(classes.has('show'), false);
+
+// 編集画面ではないとき（詳細に戻った後など）は確認しない
+vm.runInContext("editSnapshot = '古い内容'", ctx);
+editing = false;
+ctx.showDetail();
+escape();
+assert.equal(asked, 0);
+assert.equal(classes.has('show'), false);
+console.log('PASS: unsaved edits are confirmed before closing');

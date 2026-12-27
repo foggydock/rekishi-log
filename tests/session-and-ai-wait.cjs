@@ -84,7 +84,7 @@ const el = () => ({textContent:'', innerHTML:'', hidden:false, disabled:false, s
     let updates=0, resolveUpdate, timelines=0;
     const ctx = vm.createContext({
       $:s=>(els[s] ??= el()), esc:s=>String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
-      commonsSearchUrl:()=>'#', closeDetail(){}, openDetail(){}, validCoord:()=>null,
+      commonsSearchUrl:()=>'#', editValues:()=>'', closeDetail(){}, openDetail(){}, validCoord:()=>null,
       norm:s=>String(s??'').trim(), safeHttpUrl:()=>true, alert(){}, loadTimeline(){ timelines++; },
       currentUid:'test-user', allItems:[], reviewItemId:null, renderReview(){},
       supa:{from:()=>({update:()=>({eq:()=>({eq:()=>({select:()=>({maybeSingle:()=>{

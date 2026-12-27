@@ -1512,8 +1512,9 @@ function openEdit(item){
     <div class="hint">画像は掲載元とライセンスを確認してから登録してください。<a href="${esc(commonsSearchUrl(item.name))}" target="_blank" rel="noopener noreferrer">Wikimedia Commonsで候補を探す</a></div>
     <button class="primary" id="e-save" style="margin-top:8px">保存する</button>
     <button class="edit-btn" id="e-back">もどる</button>`;
+  editSnapshot = editValues();
   $('#e-close').onclick=closeDetail;
-  $('#e-back').onclick=()=>openDetail(item.id);
+  $('#e-back').onclick=()=>{ if(canDiscardEdit()) openDetail(item.id); };
   if($('#e-geo')) $('#e-geo').onclick=async()=>{
     const btn=$('#e-geo'), status=$('#e-geo-status'), uid=currentUid;
     const name=$('#e-name').value.trim();
@@ -1575,7 +1576,7 @@ function openEdit(item){
       if(cached) Object.assign(cached, data);
       // 表示中の振り返りがこの項目なら、別の項目に入れ替えず編集後の内容だけを反映する。
       const refreshReview = reviewItemId===String(data.id);
-      closeDetail(); await loadTimeline();
+      closeDetail({force:true}); await loadTimeline();
       if(uid!==currentUid) return;
       if(refreshReview){
         const refreshed = allItems.find(i=>String(i.id)===String(data.id)) || data;
@@ -1588,6 +1589,17 @@ function openEdit(item){
   };
 }
 let detailReturnFocus = null;
+// 編集画面を開いた時点の入力内容。閉じるときに変わっていたら、捨ててよいか確認する。
+let editSnapshot = null;
+function editValues(){
+  return JSON.stringify(Array.from($('#sheet').querySelectorAll('input,select'), el=>el.value));
+}
+function canDiscardEdit(){
+  const editing = editSnapshot!==null && $('#sheet').querySelector('#e-name');
+  if(editing && editValues()!==editSnapshot && !confirm('保存していない変更があります。保存せずに閉じますか？')) return false;
+  editSnapshot = null;
+  return true;
+}
 function showDetail(){
   const overlay = $('#overlay');
   // 詳細から編集へ移る場合は、最初に開いた位置を保ったままにする。
@@ -1597,9 +1609,12 @@ function showDetail(){
   const close = $('#sheet').querySelector('.close');
   if(close) close.focus();
 }
-function closeDetail(){
+// force は、保存できた後やログアウト時など、確認せずに閉じるとき用。
+function closeDetail(opts){
   const overlay = $('#overlay');
   if(!overlay.classList.contains('show')) return;
+  if(opts?.force===true) editSnapshot = null;
+  else if(!canDiscardEdit()) return;
   overlay.classList.remove('show');
   overlay.setAttribute('aria-hidden','true');
   const returnFocus = detailReturnFocus;
@@ -1627,7 +1642,7 @@ function clearUserScopedState(){
   allItems = []; factCounts = {}; factTextsByItem = {}; itemCacheOwnerId = null; refreshItemNumbers(); updateFreshToggle();
   lastUpdate = null; focusMapItemId = null; reviewItemId = null;
   hideResult();
-  closeDetail(); $('#sheet').innerHTML = '';
+  closeDetail({force:true}); $('#sheet').innerHTML = '';
   $('#review').style.display = 'none'; $('#review').innerHTML = '';
   destroyMap(); $('#tl-wrap').innerHTML = '';
   $('#type-chips').innerHTML = ''; $('#chips').innerHTML = '';
