@@ -28,4 +28,7 @@ assert.equal(ctx.itemMatchesSearch(items[0],'おくたびあぬす'), true, '別
 // 編集画面で直せる
 assert.match(html, /id="e-aliases"/);
 assert.match(html, /name, aliases, type:/);
+// アプリでまとめたときは、消える名前を残す項目が覚える
+const sql = readFileSync('supabase/migrations/20261228114422_keep_aliases_on_hist_merge.sql', 'utf8');
+assert.match(sql, /aliases = array\(/, 'まとめるときに別の呼び名を引き継ぐ');
 console.log('PASS: imported names match aliases and notation variants');
