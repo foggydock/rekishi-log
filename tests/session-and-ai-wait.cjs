@@ -98,7 +98,7 @@ const el = () => ({textContent:'', innerHTML:'', hidden:false, disabled:false, s
     assert.doesNotMatch(els['#sheet'].innerHTML, /<b>城<\/b>/, '種類の文字をそのままHTMLにしない');
     ctx.openEdit({id:3, name:'x', type:'人物'});
     assert.equal((els['#sheet'].innerHTML.match(/<option/g)||[]).length, 5, '基本の種類なら選択肢は5つのまま');
-    for(const id of ['#e-name','#e-year','#e-lat','#e-lng','#e-portrait-image','#e-portrait-source','#e-portrait-credit','#e-portrait-license','#e-type','#e-theme','#e-region','#e-era']) (els[id] ??= el()).value='';
+    for(const id of ['#e-name','#e-aliases','#e-year','#e-lat','#e-lng','#e-portrait-image','#e-portrait-source','#e-portrait-credit','#e-portrait-license','#e-type','#e-theme','#e-region','#e-era']) (els[id] ??= el()).value='';
     els['#e-name'].value='項目';
     const first = els['#e-save'].onclick();
     const second = els['#e-save'].onclick();

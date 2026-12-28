@@ -370,7 +370,7 @@ function searchNorm(s){
 }
 function itemMatchesSearch(item, query=searchQuery){
   if(!query) return true;
-  const text = searchNorm([item.name,item.summary,item.era_label,item.region,item.theme,item.type,factTextsByItem[item.id]]
+  const text = searchNorm([item.name,item.summary,item.era_label,item.region,item.theme,item.type,(item.aliases||[]).join(' '),factTextsByItem[item.id]]
     .filter(Boolean).join(' '));
   return searchNorm(query).split(/\s+/).filter(Boolean).every(word=>text.includes(word));
 }
@@ -1510,6 +1510,7 @@ function openEdit(item){
     <button class="close" id="e-close">×</button>
     <h2 id="sheet-title" style="margin-bottom:14px">項目を編集</h2>
     <div class="ef"><label>名前</label><input id="e-name" value="${esc(item.name)}"></div>
+    <div class="ef"><label>別の呼び名（「、」で区切る。取り込みや検索で同じ項目とみなします）</label><input id="e-aliases" value="${esc((item.aliases||[]).join('、'))}"></div>
     <div class="ef"><label>種類</label><select id="e-type">${types.map(t=>`<option value="${esc(t)}" ${t===(item.type||'その他')?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="ef"><label>テーマ（例: ローマ史、戦国）</label><input id="e-theme" value="${esc(item.theme||'')}"></div>
     <div class="ef"><label>地域（例: 日本、ローマ）</label><input id="e-region" value="${esc(item.region||'')}"></div>
@@ -1561,13 +1562,14 @@ function openEdit(item){
     const portraitSourceUrl=norm($('#e-portrait-source').value);
     if(portraitImageUrl && !safeHttpUrl(portraitImageUrl)){ alert('肖像の画像URLは http:// または https:// で始まるものを入れてください。'); return; }
     if(portraitSourceUrl && !safeHttpUrl(portraitSourceUrl)){ alert('肖像の掲載元URLは http:// または https:// で始まるものを入れてください。'); return; }
+    const aliases=[...new Set($('#e-aliases').value.split(/[、,，]/).map(a=>norm(a)).filter(a=>a && a!==name))];
     saving = true;
     const btn=$('#e-save'), label=btn.textContent;
     const uid=currentUid;
     btn.disabled=true; btn.textContent='保存しています…';
     try{
       const { data, error } = await supa.from('hist_items').update({
-        name, type:$('#e-type').value, theme:$('#e-theme').value.trim(),
+        name, aliases, type:$('#e-type').value, theme:$('#e-theme').value.trim(),
         region:$('#e-region').value.trim(), era_label:$('#e-era').value.trim(),
         lat: co? co.lat : null, lng: co? co.lng : null,
         portrait_image_url: portraitImageUrl || null, portrait_source_url: portraitSourceUrl || null,
