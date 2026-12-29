@@ -622,7 +622,7 @@ async function extractItems(rawText, existingItems, onRetry, ctl){
   const existingList = lines.length
     ? lines.join('\n')
     : '（テキスト中に一致しそうな既存項目はありません）';
-  const prompt = `あなたは歴史データベースの整理係です。下の「今日のテキスト」から、歴史上の項目（人物・出来事・テーマ・地域・その他）を抽出してください。
+  const prompt = `あなたは歴史データベースの整理係です。下の「今日のテキスト」から、歴史上の項目を抽出してください。
 
 【既存の項目リスト】同じ対象を指すならこの名前をそのまま使い（別の呼び名でテキストに出ていても、この名前にする）、重複を作らないこと。「今の要約」は、その項目にこれまで積み重ねてきた要約。
 ${existingList}
@@ -634,7 +634,7 @@ ${rawText}
 
 各項目について次をJSONで返してください。キーは items（配列）。各要素:
 - name: 項目名。既存リストに同じ対象があればその名前を使う。人物は一般的な表記に正規化（例「信長」→「織田信長」）。
-- type: 「人物」「出来事」「テーマ」「地域」「その他」のいずれか。
+- type: 「人物」「出来事」「地域」「時代」「国・王朝」「組織・一族」「制度・役職」「作品・史料」「テーマ」「その他」のいずれか。地域＝土地・都市・地図に置く国や藩。国・王朝＝王朝・王家・政権。組織・一族＝氏族・家・部隊・会社・団体。制度・役職＝官職・身分・法令・制度。作品・史料＝書物・史書・物語・映像作品。テーマ＝考え方や論点。どれにも入らないものだけ「その他」。
 - sort_year: 並べ替え用の代表年。西暦の整数。紀元前はマイナス（例 紀元前49年→-49、1560年→1560）。不明なら null。
 - era_label: 表示用の年代ラベル（例「紀元前49年」「室町時代」「1世紀頃」）。不明なら空文字。
 - region: 地域を1つだけ（例「ローマ」「日本」）。「中国,日本」のように並べず主な方、複数にまたがるなら「世界」。日本の県・都市・旧国名・琉球は「日本」。表記は「朝鮮半島」「ヨーロッパ」「ギリシャ」「中東」「ローマ」「中国」「北米」「南米」にそろえる。不明なら空文字。
@@ -1127,10 +1127,10 @@ function updateFreshToggle(){
   $('#fresh-toggle').textContent = n? `新着だけ（${n}）` : '新着だけ';
 }
 function renderTypeChips(){
-  const order = ['人物','出来事','テーマ','地域','その他'];
+  const order = ['人物','出来事','地域','時代','国・王朝','組織・一族','制度・役職','作品・史料','テーマ','その他'];
   const presentSet = new Set(allItems.map(i=>i.type||'その他'));
   const known = order.filter(t => presentSet.has(t));
-  // 「役職」「城郭」など基本5種類以外でAIが付けた種類も、実在するなら埋もれさせず出す
+  // 「建築」「学問」など決まった種類以外でAIが付けた種類も、実在するなら埋もれさせず出す
   const extra = [...presentSet].filter(t => !order.includes(t)).sort((a,b)=>a.localeCompare(b,'ja'));
   const present = [...known, ...extra];
   const chips = ['すべて', ...present];
@@ -1503,7 +1503,7 @@ async function deleteItem(item, btn){
     }
 }
 function openEdit(item){
-  const types=['人物','出来事','テーマ','地域','その他'];
+  const types=['人物','出来事','地域','時代','国・王朝','組織・一族','制度・役職','作品・史料','テーマ','その他'];
   // AIが付けた「役職」などの種類も選択肢に残す（無いと、保存したときに先頭の「人物」へ変わってしまう）
   if(item.type && !types.includes(item.type)) types.push(item.type);
   $('#sheet').innerHTML = `
