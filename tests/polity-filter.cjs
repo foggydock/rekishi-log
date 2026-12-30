@@ -14,6 +14,7 @@ assert.match(html, /map_exclusion_reason,aliases,polities/);
 vm.runInContext(html.slice(html.indexOf('function aiPolities('), html.indexOf('// AIが返した1項目から')), ctx);
 ctx.norm = v => (v || '').trim();
 assert.deepStrictEqual([...ctx.aiPolities(['江戸幕府', '徳川の世', '薩摩藩', '江戸幕府'], '日本')], ['江戸幕府', '薩摩藩']);
-assert.deepStrictEqual([...ctx.aiPolities(['朝廷'], '中国')], []);
+assert.deepStrictEqual([...ctx.aiPolities(['清'], '中国')], ['清']);
+assert.deepStrictEqual([...ctx.aiPolities(['清'], 'ローマ')], []);
 assert.match(html, /polities: ex\.polities\?\.length \? ex\.polities :/);
 console.log('PASS: polity filter lists names in era order and editable');
