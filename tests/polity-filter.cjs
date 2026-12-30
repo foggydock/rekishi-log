@@ -15,6 +15,6 @@ vm.runInContext(html.match(/const POLITY_REGIONS = [^\n]+\n/)[0] + html.slice(ht
 ctx.norm = v => (v || '').trim();
 assert.deepStrictEqual([...ctx.aiPolities(['江戸幕府', '徳川の世', '薩摩藩', '江戸幕府'], '日本')], ['江戸幕府', '薩摩藩']);
 assert.deepStrictEqual([...ctx.aiPolities(['清'], '中国')], ['清']);
-assert.deepStrictEqual([...ctx.aiPolities(['清'], 'インド')], []);
+assert.deepStrictEqual([...ctx.aiPolities(['清'], '世界')], []);
 assert.match(html, /polities: ex\.polities\?\.length \? ex\.polities :/);
 console.log('PASS: polity filter lists names in era order and editable');
