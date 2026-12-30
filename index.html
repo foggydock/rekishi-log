@@ -241,12 +241,15 @@
 
   <!-- 記録 -->
   <section id="v-record" class="view active">
+    <!-- 取り込み欄は使わない（取り込みは毎朝の自動実行で行う）。このアプリは見る専用 -->
+    <div hidden>
     <div class="label">今日聴いたこと（文字起こしを貼り付け）</div>
     <textarea id="raw" placeholder="ポッドキャストの文字起こしや、聴いた内容のメモを貼り付けてください…"></textarea>
     <button class="primary" id="btn-update"><span id="btn-label">更新する</span></button>
     <button class="edit-btn" id="btn-cancel-ai" type="button" hidden>AIの返事を待つのをやめる（テキストは残ります）</button>
     <div class="hint" style="margin-top:6px">⌘/Ctrl + Enter でも更新できます　<a href="#" id="btn-paste-draft" style="color:inherit;text-decoration:underline">貼り付け</a>　<a href="#" id="btn-copy-draft" style="color:inherit;text-decoration:underline">コピー</a>　<a href="#" id="btn-clear-draft" style="color:inherit;text-decoration:underline">クリア</a></div>
     <div class="hint" id="draft-status" role="status" aria-live="polite"></div>
+    </div>
     <div class="result" id="result"></div>
     <div id="review" style="display:none"></div>
   </section>
@@ -276,7 +279,7 @@
       <div class="hint">Gemini APIキーはこの画面や端末には保存せず、サーバー側で安全に管理しています。ログイン済みの利用者だけがAI処理を実行できます。</div>
     </div>
     <div class="field" style="margin-top:28px">
-      <div class="hint">データはSupabaseに保存され、ログインすればスマホ・PCどちらからでも同じものが見られます。貼った元の文章も丸ごと保存されるので、振り分けが変でもやり直せます。</div>
+      <div class="hint">データはSupabaseに保存され、ログインすればスマホ・PCどちらからでも同じものが見られます。取り込んだ元の文章も丸ごと保存されるので、振り分けが変でもやり直せます。</div>
     </div>
     <div class="field">
       <div class="hint">種類が「地域」の項目に、地図表示用の緯度経度をAIでまとめて付けます。まだ座標が無いものだけが対象なので、何度押しても大丈夫です。</div>
@@ -295,7 +298,7 @@
       <div id="dupe-list"></div>
     </div>
     <div class="field">
-      <div class="hint">Geminiが混雑して更新できなかった時、指定フォルダに置いたテキストを1日1回自動で取り込みます。</div>
+      <div class="hint">指定フォルダに置いたテキストを、1日1回自動で取り込みます。</div>
       <div class="hint" id="fallback-status">確認中…</div>
     </div>
     <div class="field">
@@ -307,7 +310,7 @@
 </div>
 
 <nav class="tabs">
-  <button data-view="record" class="on"><span class="ic" style="position:relative">✎<span id="draft-dot" style="display:none;position:absolute;top:-2px;right:-6px;width:8px;height:8px;border-radius:50%;background:var(--new)"></span></span>記録</button>
+  <button data-view="record" class="on"><span class="ic" style="position:relative">✎<span hidden><span id="draft-dot" style="display:none;position:absolute;top:-2px;right:-6px;width:8px;height:8px;border-radius:50%;background:var(--new)"></span></span></span>振り返り</button>
   <button data-view="timeline"><span class="ic">≡</span>年表</button>
   <button data-view="settings"><span class="ic">⚙</span>設定</button>
 </nav>
@@ -1208,7 +1211,7 @@ function renderTimeline(){
     // 種類とテーマの組み合わせで0件のときに「まだ項目がありません」と出すと、データが消えたように見える
     const msg = freshOnly ? '最近24時間の新着はありません。'
       : allItems.length ? 'この条件に合う項目はありません。<br>種類・テーマ・王朝・国を「すべて」に戻すと表示されます。'
-      : 'まだ項目がありません。<br>「記録」から聴いた内容を貼って更新してみましょう。';
+      : 'まだ項目がありません。<br>毎朝の自動取り込みで、聴いた内容がここに増えていきます。';
     wrap.innerHTML='<div class="empty">'+msg+'</div>'; updateSearchResult(0); return;
   }
   if(sortByGrown){
