@@ -11,7 +11,7 @@ assert.deepStrictEqual(values, ['すべて', '朝廷', '明治政府', '薩摩�
 assert.match(html, /id="e-polities"/);
 assert.match(html, /map_exclusion_reason,aliases,polities/);
 // 取り込み：決まった名前と藩だけを入れ、手で入れた値は変えない
-vm.runInContext(html.slice(html.indexOf('function aiPolities('), html.indexOf('// AIが返した1項目から')), ctx);
+vm.runInContext(html.match(/const POLITY_REGIONS = [^\n]+\n/)[0] + html.slice(html.indexOf('function aiPolities('), html.indexOf('// AIが返した1項目から')), ctx);
 ctx.norm = v => (v || '').trim();
 assert.deepStrictEqual([...ctx.aiPolities(['江戸幕府', '徳川の世', '薩摩藩', '江戸幕府'], '日本')], ['江戸幕府', '薩摩藩']);
 assert.deepStrictEqual([...ctx.aiPolities(['清'], '中国')], ['清']);
