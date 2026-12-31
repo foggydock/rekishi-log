@@ -247,6 +247,7 @@
     </div>
     <div class="result" id="result"></div>
     <div id="review" style="display:none"></div>
+    <div id="recent"></div>
   </section>
 
   <!-- 年表 -->
@@ -1046,8 +1047,30 @@ function pickReview(){
 // タブを切り替えて戻ったときや、別の項目を削除・除外したときに、まだ見ていない項目が
 // 入れ替わって消えないようにする。別の項目へ進むのは「次の項目へ」を押したときだけ。
 function keepOrPickReview(){
+  renderRecent();
   const shown = reviewItemId!=null && allItems.find(i=>String(i.id)===reviewItemId && !i.review_excluded);
   if(shown) renderReview(shown); else pickReview();
+}
+// この3日で増えた・育った項目（毎朝の取り込みで何が変わったかを最初の画面で見る）
+const RECENT_MS = 3*24*60*60*1000;
+const RECENT_MAX = 20;
+function recentItems(items, now=Date.now()){
+  const within = s => !!s && now-new Date(s).getTime() < RECENT_MS;
+  return items.filter(i=>within(i.updated_at))
+    .sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at))
+    .map(i=>({ item:i, born:within(i.created_at) }));
+}
+function renderRecent(){
+  const wrap=$('#recent');
+  if(!wrap) return;
+  const list=recentItems(allItems);
+  if(!list.length){ wrap.innerHTML=''; return; }
+  wrap.innerHTML=`<div class="rev-card">
+    <div class="rev-head">🌱 この3日で増えた・育った項目（${list.length}件）</div>
+    ${list.slice(0,RECENT_MAX).map(({item,born})=>`<button class="edit-btn recent-item" type="button" data-id="${esc(String(item.id))}">${born?'新 ':''}${esc(item.name)}</button>`).join('')}
+    ${list.length>RECENT_MAX?`<div class="hint">ほか${list.length-RECENT_MAX}件は、年表の「最近育った順」で見られます。</div>`:''}
+  </div>`;
+  wrap.querySelectorAll('.recent-item').forEach(b=>b.onclick=()=>openDetail(list.find(x=>String(x.item.id)===b.dataset.id).item.id));
 }
 function reviewReason(i, now=Date.now()){
   if(!i.last_reviewed_at) return 'まだ振り返っていない項目です';
@@ -1683,7 +1706,12 @@ document.addEventListener('keydown', e=>{
     closeDetail();
   }
 });
-function fmtDate(s){ const d=new Date(s); return `${d.getMonth()+1}月${d.getDate()}日`; }
+// 去年以前の日付には年を付ける。書き出しは後から読み返すので、いつも付ける
+function fmtDate(s, withYear){
+  const d=new Date(s);
+  const year = (withYear || d.getFullYear()!==new Date().getFullYear()) ? `${d.getFullYear()}年` : '';
+  return `${year}${d.getMonth()+1}月${d.getDate()}日`;
+}
 
 /* ---------- 認証（ログイン制） ---------- */
 let currentUid = null;
@@ -1699,6 +1727,7 @@ function clearUserScopedState(){
   hideResult();
   closeDetail({force:true}); $('#sheet').innerHTML = '';
   $('#review').style.display = 'none'; $('#review').innerHTML = '';
+  if($('#recent')) $('#recent').innerHTML = '';
   destroyMap(); $('#tl-wrap').innerHTML = '';
   $('#type-chips').innerHTML = ''; $('#chips').innerHTML = '';
   activePolity = 'すべて'; $('#polity-select').innerHTML = '';
@@ -1938,7 +1967,7 @@ function buildBackupMd(items, facts, createdAt=new Date()){
     if(meta) md += `*${meta}*\n\n`;
     if(it.summary) md += `${it.summary}\n\n`;
     const fs=byItem[it.id]||[];
-    if(fs.length){ md+=`### 積み重なった知識\n`; fs.forEach(f=>{ md+=`- (${fmtDate(f.added_date)}) ${f.fact_text}\n`; }); md+=`\n`; }
+    if(fs.length){ md+=`### 積み重なった知識\n`; fs.forEach(f=>{ md+=`- (${fmtDate(f.added_date, true)}) ${f.fact_text}\n`; }); md+=`\n`; }
   });
   return md;
 }
