@@ -1062,17 +1062,24 @@ function reviewReason(i, now=Date.now()){
 // 編集後に、表示中の振り返りだけを新しい内容で描き直せるようにしておく。
 // 別の項目を抽選し直すと「保存した項目が消えた」ように見えるため、ここでは選び直さない。
 let reviewItemId = null;
+// 「答えを見る」を押した項目。同じ項目を描き直すときは、説明を出したままにする
+let revealedReviewId = null;
 function renderReview(i, reason=reviewReason(i)){
   reviewItemId=String(i.id);
   const wrap=$('#review');
   const meta=[i.era_label,i.region,i.theme].filter(Boolean).join(' ・ ');
+  const revealed = revealedReviewId===String(i.id);
   wrap.style.display='block';
   wrap.innerHTML=`<div class="rev-card">
     <div class="rev-head">📖 今日の振り返り</div>
     <div class="rev-name">${itemNameHtml(i)} <span class="tag ${typeClass(i.type)}">${esc(i.type||'その他')}</span></div>
     <div class="rev-reason">${esc(reason)}</div>
     <div class="rev-meta">${esc(meta)}</div>
-    ${i.summary?`<div class="rev-sum">${esc(i.summary)}</div>`:''}
+    ${i.summary?`<div class="rev-recall"${revealed?' hidden':''}>
+      <div class="hint">どんな内容だったか、思い出してから答えを見ましょう。</div>
+      <button class="edit-btn" id="rev-answer" type="button">答えを見る</button>
+    </div>
+    <div class="rev-sum" id="rev-sum"${revealed?'':' hidden'}>${esc(i.summary)}</div>`:''}
     <div class="rev-actions">
       <button class="primary-act" id="rev-open">この項目を開く</button>
       ${(i.type==='地域' && validCoord(i.lat,i.lng)) ? '<button id="rev-map">📍地図で見る</button>' : ''}
@@ -1082,9 +1089,14 @@ function renderReview(i, reason=reviewReason(i)){
     <div class="hint" style="margin-top:5px">記録は年表に残ります。項目の詳細から戻せます。</div>
     <button class="rev-delete" id="rev-delete">この項目を削除</button></div>`;
   // 表示しただけでは復習済みにせず、実際に開いた／次へ進んだ時だけ記録する
+  if($('#rev-answer')) $('#rev-answer').onclick=()=>{
+    revealedReviewId = String(i.id);
+    $('#rev-answer').parentElement.hidden = true;
+    $('#rev-sum').hidden = false;
+  };
   $('#rev-open').onclick=()=>{ markReviewed(i); openDetail(i.id); };
   if($('#rev-map')) $('#rev-map').onclick=()=>{ markReviewed(i); goToMapFor(i); };
-  $('#rev-next').onclick=()=>{ markReviewed(i); pickReview(); };
+  $('#rev-next').onclick=()=>{ markReviewed(i); revealedReviewId=null; pickReview(); };
   $('#rev-delete').onclick=()=>deleteItem(i, $('#rev-delete'));
   $('#rev-exclude').onclick=()=>setReviewExcluded(i, true, $('#rev-exclude'));
 }
@@ -1688,7 +1700,7 @@ function authMsg(m, ok){ const e=$('#au-msg'); e.textContent=m; e.className='aut
 function clearUserScopedState(){
   aiCalls.forEach(c=>c.abort());
   allItems = []; factCounts = {}; factTextsByItem = {}; itemCacheOwnerId = null; refreshItemNumbers(); updateFreshToggle();
-  lastUpdate = null; focusMapItemId = null; reviewItemId = null;
+  lastUpdate = null; focusMapItemId = null; reviewItemId = null; revealedReviewId = null;
   hideResult();
   closeDetail({force:true}); $('#sheet').innerHTML = '';
   $('#review').style.display = 'none'; $('#review').innerHTML = '';
